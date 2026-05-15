@@ -4,7 +4,7 @@
 
 const STORAGE_KEY = "idiom150_progress_v1";
 const SESSION_SIZE = 10;
-const MASTERY_THRESHOLD = 3;
+const MASTERY_THRESHOLD = 2;
 
 /* ----- 저장소 ----- */
 const Store = {
@@ -38,10 +38,16 @@ function getRecord(id) {
 }
 function saveRecord() { Store.save(state); }
 
-/* ----- 숙련도 분류 ----- */
+/* ----- 숙련도 분류 -----
+   new      : 한 번도 본 적 없음 (기록 자체가 없음)
+   learning : 학습 중 (정답이 아직 MASTERY_THRESHOLD 미만)
+   master   : 정답을 MASTERY_THRESHOLD회 이상 맞힘
+   self만 기록된 옛 데이터(플래시카드 자가평가)도 "learning"으로 인정 */
 function masteryLevel(rec) {
-  if (!rec || (rec.correct === 0 && rec.wrong === 0)) return "new";
-  if (rec.correct >= MASTERY_THRESHOLD) return "master";
+  if (!rec) return "new";
+  const seen = (rec.correct || 0) + (rec.wrong || 0);
+  if (seen === 0 && !rec.self) return "new";
+  if ((rec.correct || 0) >= MASTERY_THRESHOLD) return "master";
   return "learning";
 }
 function getProgress() {
@@ -194,7 +200,8 @@ function go(route) {
 /* ----- 홈 화면 ----- */
 function renderHome() {
   const p = getProgress();
-  const pct = Math.round((p.master / p.total) * 100);
+  const learned = p.master + p.learning;
+  const pct = Math.round((learned / p.total) * 100);
   root().innerHTML = `
     <div class="screen fade-in">
       <div class="home-header">
@@ -204,9 +211,9 @@ function renderHome() {
       </div>
 
       <div class="progress-card">
-        <div class="label">학습 진도</div>
-        <div class="count">${p.master}<span class="total"> / ${p.total}</span></div>
-        <div class="status">관용어 마스터 완료 (${pct}%)</div>
+        <div class="label">학습한 관용어</div>
+        <div class="count">${learned}<span class="total"> / ${p.total}</span></div>
+        <div class="status">마스터 ${p.master}개 · 학습 중 ${p.learning}개 (${pct}%)</div>
         <div class="progress-bar-lg"><div style="width:${pct}%"></div></div>
       </div>
 
@@ -312,6 +319,10 @@ function markFlashcard(session, item, self) {
   const rec = getRecord(item.id);
   rec.self = self;
   rec.lastSeen = Date.now();
+  // 플래시카드 자가평가도 학습 진도에 반영
+  // (알아요=정답 1회 / 몰라요=오답 1회로 카운트)
+  if (self === "known") rec.correct++;
+  else rec.wrong++;
   saveRecord();
   session.results.push({ item, self });
   session.idx++;
